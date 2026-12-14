@@ -54,6 +54,20 @@ interface ConditionRecord {
   created_at: Date;
 }
 
+interface PowerPayload {
+  voltage: number;
+  current_ma: number;
+  power_mw: number;
+}
+
+interface PowerRecord {
+  id: number;
+  voltage: number;
+  current_ma: number;
+  power_mw: number;
+  created_at: Date;
+}
+
 // ---------------------------------------------------------
 // Route 1: Halaman Utama UI Dashboard
 // ---------------------------------------------------------
@@ -62,7 +76,7 @@ app.get('/', (_req: Request, res: Response) => {
 });
 
 // ---------------------------------------------------------
-// Route 2: [POST] Simpan Data Sensor dari ESP32-S3
+// Route 2: [POST] Simpan Data Sensor Asap & Suhu dari ESP32-S3
 // ---------------------------------------------------------
 app.post('/api/sensor-data', async (req: Request<{}, {}, SensorPayload>, res: Response): Promise<Response> => {
   const client = await pool.connect();
@@ -110,13 +124,13 @@ app.post('/api/sensor-data', async (req: Request<{}, {}, SensorPayload>, res: Re
 
     return res.status(201).json({
       success: true,
-      message: 'Data berhasil disimpan!',
+      message: 'Data sensor berhasil disimpan!',
       telemetry: telemetryRes.rows[0],
       condition: conditionRes.rows[0]
     });
   } catch (error: any) {
     await client.query('ROLLBACK');
-    console.error('Database Error:', error);
+    console.error('Database Error (/api/sensor-data):', error);
     return res.status(500).json({ success: false, error: error.message || 'Server error' });
   } finally {
     client.release();
@@ -124,7 +138,7 @@ app.post('/api/sensor-data', async (req: Request<{}, {}, SensorPayload>, res: Re
 });
 
 // ---------------------------------------------------------
-// Route 3: [GET] Ambil Data Telemetri Terbaru (Graph/Cards)
+// Route 3: [GET] Ambil Data Telemetri Asap & Suhu Terbaru
 // ---------------------------------------------------------
 app.get('/api/sensor-data', async (_req: Request, res: Response): Promise<Response> => {
   try {
@@ -159,6 +173,62 @@ app.get('/api/room-conditions', async (_req: Request, res: Response): Promise<Re
       LIMIT 50;
     `;
     const result = await pool.query<ConditionRecord>(query);
+
+    return res.status(200).json({
+      success: true,
+      total: result.rowCount,
+      data: result.rows
+    });
+  } catch (error: any) {
+    console.error('Database Error:', error);
+    return res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// ---------------------------------------------------------
+// Route 5: [POST] Simpan Data Pengukuran Listrik INA219
+// ---------------------------------------------------------
+app.post('/api/power-logs', async (req: Request<{}, {}, PowerPayload>, res: Response): Promise<Response> => {
+  try {
+    const { voltage, current_ma, power_mw } = req.body;
+
+    if (voltage === undefined || current_ma === undefined || power_mw === undefined) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payload daya tidak lengkap! Diperlukan: voltage, current_ma, power_mw'
+      });
+    }
+
+    const queryPower = `
+      INSERT INTO power_logs (voltage, current_ma, power_mw)
+      VALUES ($1, $2, $3)
+      RETURNING id, voltage, current_ma, power_mw, created_at;
+    `;
+    const result = await pool.query<PowerRecord>(queryPower, [voltage, current_ma, power_mw]);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Data power logs berhasil disimpan!',
+      power: result.rows[0]
+    });
+  } catch (error: any) {
+    console.error('Database Error (/api/power-logs):', error);
+    return res.status(500).json({ success: false, error: error.message || 'Server error' });
+  }
+});
+
+// ---------------------------------------------------------
+// Route 6: [GET] Ambil Riwayat Data Pengukuran Listrik Terbaru
+// ---------------------------------------------------------
+app.get('/api/power-logs', async (_req: Request, res: Response): Promise<Response> => {
+  try {
+    const query = `
+      SELECT id, voltage, current_ma, power_mw, created_at
+      FROM power_logs
+      ORDER BY created_at DESC
+      LIMIT 50;
+    `;
+    const result = await pool.query<PowerRecord>(query);
 
     return res.status(200).json({
       success: true,
