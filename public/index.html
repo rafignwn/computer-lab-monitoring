@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Dashboard Monitoring Ruangan IoT</title>
+  <title>Dashboard Monitoring Kebakaran Lab Komputer - SMK Bhakti Pertiwi Pemalang</title>
   <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Chart.js CDN -->
@@ -14,9 +14,16 @@
   <div class="max-w-6xl mx-auto px-4 py-8">
     <!-- Header -->
     <header class="mb-8 flex flex-col md:flex-row md:items-center md:justify-between border-b pb-4 border-gray-200">
-      <div>
-        <h1 class="text-3xl font-bold text-gray-900">Dashboard Edge AI Monitoring</h1>
-        <p class="text-sm text-gray-500">Real-time Telemetry & Room Condition (ESP32-S3)</p>
+      <div class="flex items-center gap-4">
+        <div>
+          <h1 class="text-2xl md:text-3xl font-bold text-gray-900">Dashboard Monitoring Kebakaran Lab Komputer</h1>
+          <p class="text-base font-medium text-gray-600 mt-1">SMK Bhakti Pertiwi Pemalang</p>
+        </div>
+        <img 
+          src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSZB6F5OR2Cem5AtCJ_vujXxjfWAgmD8rixu6lIEMlQ_Q&s=10" 
+          alt="Logo SMK Bhakti Pertiwi Pemalang" 
+          class="h-14 w-14 object-contain rounded-lg shrink-0"
+        >
       </div>
       <div class="mt-4 md:mt-0 flex items-center space-x-2">
         <span class="relative flex h-3 w-3">
@@ -35,7 +42,7 @@
         <div>
           <h2 class="text-sm font-semibold uppercase tracking-wider text-gray-400">Status Kondisi Ruangan</h2>
           <div id="condition-badge" class="mt-2 inline-flex items-center px-4 py-2 rounded-xl text-lg font-bold bg-gray-100 text-gray-600">
-            MEMATUHI DATA...
+            MEMUAT DATA...
           </div>
         </div>
         <div class="mt-4 md:mt-0 text-right">
@@ -80,16 +87,17 @@
         </div>
       </div>
 
-      <!-- Card Total Data Log -->
+      <!-- Card Pemakaian Daya / Arus (mW) -->
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
         <div class="flex justify-between items-center text-gray-500 mb-2">
-          <span class="text-xs uppercase font-semibold tracking-wider">Total Data Telemetri</span>
-          <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+          <span class="text-xs uppercase font-semibold tracking-wider">Pemakaian Daya</span>
+          <svg class="w-5 h-5 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
         </div>
         <div class="flex items-baseline">
-          <span id="log-count" class="text-4xl font-extrabold text-gray-900">--</span>
-          <span class="text-xs font-medium text-gray-400 ml-2">Baris</span>
+          <span id="power-val" class="text-4xl font-extrabold text-gray-900">--</span>
+          <span class="text-sm font-semibold text-gray-500 ml-1">mW</span>
         </div>
+        <p id="power-detail" class="text-xs text-gray-400 mt-1">-- V | -- mA</p>
       </div>
 
     </div>
@@ -159,21 +167,23 @@
     // Function Fetch Data dari Backend Express API
     async function fetchData() {
       try {
-        // 1. Fetch Data Telemetri Sensor
-        const resTelemetry = await fetch('/api/sensor-data');
+        // Fetch paralel 3 endpoint: sensor-data, room-conditions, dan power-logs
+        const [resTelemetry, resCondition, resPower] = await Promise.all([
+          fetch('/api/sensor-data'),
+          fetch('/api/room-conditions'),
+          fetch('/api/power-logs')
+        ]);
+
         const jsonTelemetry = await resTelemetry.json();
-
-        // 2. Fetch Data Kondisi Terbaru
-        const resCondition = await fetch('/api/room-conditions');
         const jsonCondition = await resCondition.json();
+        const jsonPower     = await resPower.json();
 
+        // 1. Update Data Sensor Lingkungan & Grafik
         if (jsonTelemetry.success && jsonTelemetry.data.length > 0) {
-          const latestData = jsonTelemetry.data[0]; // Data paling baru (DESC limit 50)
-          console.log(latestData)
+          const latestData = jsonTelemetry.data[0];
           document.getElementById('temp-val').textContent = latestData.temperature;
           document.getElementById('hum-val').textContent = latestData.humidity;
           document.getElementById('mq2-val').textContent = latestData.mq2_raw;
-          document.getElementById('log-count').textContent = jsonTelemetry.total;
 
           // Perbarui Chart (Ambil 15 data terakhir & urutkan secara kronologis/ASC)
           const chartLogs = [...jsonTelemetry.data].slice(0, 15).reverse();
@@ -183,12 +193,24 @@
           telemetryChart.update();
         }
 
+        // 2. Update Status Kondisi Ruangan
         if (jsonCondition.success && jsonCondition.data.length > 0) {
           const latestCondition = jsonCondition.data[0];
           updateConditionBadge(latestCondition.condition_status);
           document.getElementById('smoke-status').textContent = 
             (latestCondition.condition_status.includes('Asap') || latestCondition.condition_status === 'Bahaya') 
             ? 'ASAP TERDETEKSI' : 'TANPA GAS/ASAP';
+        }
+
+        // 3. Update Pemakaian Daya (mW) dari /api/power-logs
+        if (jsonPower.success && jsonPower.data.length > 0) {
+          const latestPower = jsonPower.data[0];
+          const powerMw   = parseFloat(latestPower.power_mw).toFixed(1);
+          const voltageV  = parseFloat(latestPower.voltage).toFixed(2);
+          const currentMa = parseFloat(latestPower.current_ma).toFixed(1);
+
+          document.getElementById('power-val').textContent = powerMw;
+          document.getElementById('power-detail').textContent = `${voltageV} V | ${currentMa} mA`;
         }
 
         // Update indikator waktu pembacaan
